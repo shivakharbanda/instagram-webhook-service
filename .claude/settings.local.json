@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pyenv versions:*)",
+      "Bash(uv sync:*)"
+    ]
+  }
+}
