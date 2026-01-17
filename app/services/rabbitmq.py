@@ -11,6 +11,17 @@ from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+# Event types to create queues for
+EVENT_TYPES = [
+    "messages",
+    "comments",
+    "mentions",
+    "story_insights",
+    "message_reactions",
+    "messaging_seen",
+    "messaging_postbacks",
+]
+
 
 class RabbitMQService:
     """RabbitMQ publisher with automatic reconnection."""
@@ -57,6 +68,37 @@ class RabbitMQService:
             durable=True,
         )
         await dlq.bind(dlx_exchange, routing_key="#")
+
+        # Declare and bind queues for each event type
+        for event_type in EVENT_TYPES:
+            queue_name = f"instagram.{event_type}"
+            routing_key = f"instagram.{event_type}"
+
+            # Declare durable queue with DLX
+            queue = await self._channel.declare_queue(
+                queue_name,
+                durable=True,
+                arguments={
+                    "x-dead-letter-exchange": f"{settings.rabbitmq_exchange}.dlx",
+                    "x-dead-letter-routing-key": event_type,
+                },
+            )
+
+            # Bind to main exchange
+            await queue.bind(self._exchange, routing_key=routing_key)
+
+            logger.info("queue_created", queue=queue_name, routing_key=routing_key)
+
+        # Catch-all queue for unknown event types
+        catchall_queue = await self._channel.declare_queue(
+            "instagram.unknown",
+            durable=True,
+            arguments={
+                "x-dead-letter-exchange": f"{settings.rabbitmq_exchange}.dlx",
+            },
+        )
+        await catchall_queue.bind(self._exchange, routing_key="instagram.unknown")
+        logger.info("queue_created", queue="instagram.unknown", routing_key="instagram.unknown")
 
         logger.info("rabbitmq_connected", exchange=settings.rabbitmq_exchange)
 
